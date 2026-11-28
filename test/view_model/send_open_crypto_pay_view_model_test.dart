@@ -28,11 +28,14 @@ class _FakeWeb3Client implements Web3Client {
   /// Called while a transaction is being signed.
   void Function()? onSign;
 
+  /// Gas price the node reports.
+  BigInt gasPrice = _networkGasPrice;
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
     switch (invocation.memberName) {
       case #getGasPrice:
-        return Future<EtherAmount>.value(EtherAmount.inWei(_networkGasPrice));
+        return Future<EtherAmount>.value(EtherAmount.inWei(gasPrice));
       case #estimateGas:
         estimateGasCalls.add(invocation.namedArguments);
         return Future<BigInt>.value(_gasLimit);
@@ -255,6 +258,17 @@ void main() {
 
         expect(viewModel.state, isA<FailureState>());
         expect(viewModel.isBlockchainLocked, isTrue);
+
+        // The node price drops so that the payee's minimum is above the bound;
+        // the fee of the failed payment stays the signed one.
+        client.gasPrice = BigInt.from(500000000);
+        await viewModel.updateGasPrice();
+        await viewModel.estimateGas();
+        await viewModel.syncFee();
+        viewModel.stopTimers();
+
+        expect(viewModel.isFeeTooHigh, isFalse);
+        expect(viewModel.networkFee, signedFee);
 
         await viewModel.createTransaction();
 
