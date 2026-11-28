@@ -226,6 +226,16 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   /// Currency of the signed transaction awaiting confirmation.
   CryptoCurrency? get signedCurrency => _signedCurrency;
 
+  /// A signed transaction whose sending to the payee failed. The payee may
+  /// still have received it, so it is offered again instead of signing a new
+  /// one (which would use a new nonce and could pay twice).
+  _SignedPayment? _failedCommit;
+
+  /// Whether the blockchain must not be changed: a payment is being signed
+  /// or confirmed, or a failed payment can only be sent again as signed.
+  bool get isBlockchainLocked =>
+      state is IsExecutingState || _failedCommit != null;
+
   /// Signs the payment and waits for the user's confirmation. Nothing is sent
   /// to the payee before [commitTransaction] is called.
   @action
@@ -243,6 +253,14 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
       CryptoCurrency.opZCHF,
       CryptoCurrency.arbZCHF
     ].contains(currency));
+
+    final failedCommit = _failedCommit;
+    if (failedCommit != null) {
+      // Offer the same signed transaction again; never sign a second one.
+      _restoreSignedPayment(failedCommit);
+      state = AwaitingConfirmationExecutionState();
+      return;
+    }
 
     final client = appStore.getClient(currency.chainId);
 
@@ -328,6 +346,13 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
     state = InitialExecutionState();
   }
 
+  void _restoreSignedPayment(_SignedPayment payment) {
+    _signedTransaction = payment.transaction;
+    _signedCurrency = payment.currency;
+    signedNetworkFee = payment.networkFee;
+    signedReceiveAddress = payment.receiveAddress;
+  }
+
   void _discardSignedTransaction() {
     _signedTransaction = null;
     _signedCurrency = null;
@@ -346,6 +371,12 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
         state is! AwaitingConfirmationExecutionState) {
       throw Exception("No pending transaction");
     }
+    final payment = _SignedPayment(
+      transaction: signedTransaction,
+      currency: currency,
+      networkFee: signedNetworkFee!,
+      receiveAddress: signedReceiveAddress!,
+    );
     _discardSignedTransaction();
     state = CommittingExecutionState();
     try {
@@ -356,10 +387,26 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
         quote: request.quote,
         asset: currency.symbol,
       );
+      _failedCommit = null;
       state = ExecutedSuccessfullyState(payload: txId);
     } catch (e) {
       log("Failed ${e.toString()}");
+      _failedCommit = payment;
       state = FailureState(e.toString());
     }
   }
+}
+
+class _SignedPayment {
+  final String transaction;
+  final CryptoCurrency currency;
+  final BigInt networkFee;
+  final String receiveAddress;
+
+  const _SignedPayment({
+    required this.transaction,
+    required this.currency,
+    required this.networkFee,
+    required this.receiveAddress,
+  });
 }

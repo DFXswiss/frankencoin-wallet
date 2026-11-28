@@ -253,8 +253,9 @@ class _SendOpenCryptoPayPageBodyState
   }
 
   void _onSelectBlockchain(Blockchain blockchain) {
-    // Keep the blockchain fixed while a payment is being signed or confirmed.
-    if (widget.sendVM.state is IsExecutingState) return;
+    // Keep the blockchain fixed while a payment is being signed or confirmed,
+    // and after a failed send (that payment can only be sent again).
+    if (widget.sendVM.isBlockchainLocked) return;
 
     switch (blockchain) {
       case Blockchain.ethereum:
