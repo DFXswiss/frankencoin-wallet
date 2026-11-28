@@ -1,8 +1,17 @@
+import 'dart:typed_data';
+
 import 'package:convert/convert.dart';
 import 'package:erc20/erc20.dart';
 import 'package:web3dart/web3dart.dart';
 
 extension PrepareTransaction on ERC20 {
+  /// Call data of `transfer(recipient, amount)`, e.g. for gas estimation.
+  Uint8List transferCallData(EthereumAddress recipient, BigInt amount) {
+    final function = self.abi.functions[7];
+    assert(checkSignature(function, 'a9059cbb'));
+    return function.encodeCall([recipient, amount]);
+  }
+
   /// The optional [transaction] parameter can be used to override parameters
   /// like the gas price, nonce and max gas. The `data` and `to` fields will be
   /// set by the contract.
