@@ -236,6 +236,12 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   /// to the payee before [commitTransaction] is called.
   @action
   Future<void> createTransaction() async {
+    // Only one payment at a time, and none after the bill was paid: a second
+    // call must not sign (and later send) a second transaction.
+    if (state is IsExecutingState || state is ExecutedSuccessfullyState) {
+      return;
+    }
+
     final currency = spendCurrency;
     assert([
       CryptoCurrency.zchf,
