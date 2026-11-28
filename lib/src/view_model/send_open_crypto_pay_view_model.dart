@@ -124,7 +124,7 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   Future<void> updateGasPrice() async {
     final currency = spendCurrency;
     final networkGasPrice = await _fetchNetworkGasPrice(currency);
-    if (currency == spendCurrency && state is! IsExecutingState) {
+    if (currency == spendCurrency && !isBlockchainLocked) {
       _networkGasPrice = networkGasPrice;
     }
   }
@@ -135,7 +135,7 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   Future<void> estimateGas() async {
     final currency = spendCurrency;
     final gasLimit = await _estimateTransferGas(currency);
-    if (currency == spendCurrency && state is! IsExecutingState) {
+    if (currency == spendCurrency && !isBlockchainLocked) {
       _gasLimit = gasLimit;
     }
   }
@@ -174,8 +174,9 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   }
 
   Future<void> _refreshFee() async {
-    // Keep the fee of a payment that is being signed or confirmed unchanged.
-    if (state is IsExecutingState) return;
+    // Keep the fee of a payment that is being signed or confirmed, or that
+    // failed to send and can only be sent again as signed, unchanged.
+    if (isBlockchainLocked) return;
     try {
       await updateGasPrice();
       await estimateGas();
