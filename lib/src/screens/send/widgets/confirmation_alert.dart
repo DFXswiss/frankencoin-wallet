@@ -9,6 +9,8 @@ class ConfirmationAlert extends StatelessWidget {
   final String estimatedFee;
   final CustomErc20Token spendCurrency;
   final String? receiverAddress;
+  final String? receiverName;
+  final String? feeLabel;
 
   final Function onConfirm;
   final Function onDecline;
@@ -21,6 +23,8 @@ class ConfirmationAlert extends StatelessWidget {
     required this.estimatedFee,
     required this.spendCurrency,
     this.receiverAddress,
+    this.receiverName,
+    this.feeLabel,
   });
 
   @override
@@ -43,6 +47,34 @@ class ConfirmationAlert extends StatelessWidget {
               ),
             ),
           ),
+          if (receiverName != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 5, bottom: 5),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      "${S.of(context).payee}:",
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        fontFamily: 'Lato',
+                      ),
+                    ),
+                  ),
+                  Flexible(
+                    child: Text(
+                      receiverName!,
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontFamily: 'Lato',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (receiverAddress != null)
             Padding(
               padding: const EdgeInsets.only(top: 5, bottom: 5),
@@ -106,7 +138,7 @@ class ConfirmationAlert extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    "${S.of(context).estimated_fee}:",
+                    "${feeLabel ?? S.of(context).estimated_fee}:",
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w500,

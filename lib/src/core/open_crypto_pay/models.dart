@@ -5,6 +5,10 @@ class OpenCryptoPayRequest {
   final BigInt amount;
   final String receiverName;
   final List<Blockchain> blockchains;
+
+  /// Minimum gas price (in wei) the payee asks for, per blockchain. This is
+  /// only a request; the gas price that is signed is bounded by the node's
+  /// current gas price (see `boundedOpenCryptoPayGasPrice`).
   final Map<Blockchain, int> gasFees;
   final int expiry;
   final String callbackUrl;
