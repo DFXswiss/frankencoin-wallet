@@ -76,6 +76,9 @@ class _FakeOpenCryptoPayService implements OpenCryptoPayService {
   final committedTransactions = <String>[];
   final committedBlockchains = <String>[];
 
+  /// Number of upcoming commits that fail (e.g. a lost response).
+  int failingCommits = 0;
+
   @override
   Future<String> getOpenCryptoPayAddress(
           String quoteId, String callbackUrl, CryptoCurrency asset) async =>
@@ -89,6 +92,10 @@ class _FakeOpenCryptoPayService implements OpenCryptoPayService {
       required String asset}) async {
     committedTransactions.add(txHex);
     committedBlockchains.add(blockchain);
+    if (failingCommits > 0) {
+      failingCommits--;
+      throw Exception('connection lost');
+    }
     return '0xtxid';
   }
 
@@ -234,6 +241,35 @@ void main() {
         await expectLater(
             viewModel.commitTransaction(viewModel.request), throwsException);
         expect(service.committedTransactions, isEmpty);
+      });
+
+      test('failed send: the same signed transaction is offered again',
+          () async {
+        final viewModel =
+            createViewModel(currency, {currency.blockchain: 1500000000});
+        service.failingCommits = 1;
+
+        await viewModel.createTransaction();
+        final signedFee = viewModel.signedNetworkFee;
+        await viewModel.commitTransaction(viewModel.request);
+
+        expect(viewModel.state, isA<FailureState>());
+        expect(viewModel.isBlockchainLocked, isTrue);
+
+        await viewModel.createTransaction();
+
+        // No second transaction is signed; the first one is offered again.
+        expect(client.signedTransactions, hasLength(1));
+        expect(viewModel.state, isA<AwaitingConfirmationExecutionState>());
+        expect(viewModel.signedCurrency, currency);
+        expect(viewModel.signedNetworkFee, signedFee);
+        expect(viewModel.signedReceiveAddress, _payeeAddress);
+
+        await viewModel.commitTransaction(viewModel.request);
+
+        expect(service.committedTransactions, ['c0ffee', 'c0ffee']);
+        expect(viewModel.state, isA<ExecutedSuccessfullyState>());
+        expect(viewModel.isBlockchainLocked, isFalse);
       });
 
       test('declined payment is never sent', () async {
