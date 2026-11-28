@@ -223,6 +223,9 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   String? _signedTransaction;
   CryptoCurrency? _signedCurrency;
 
+  /// Currency of the signed transaction awaiting confirmation.
+  CryptoCurrency? get signedCurrency => _signedCurrency;
+
   /// Signs the payment and waits for the user's confirmation. Nothing is sent
   /// to the payee before [commitTransaction] is called.
   @action
@@ -281,6 +284,7 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
       if (currency != spendCurrency) {
         // The blockchain was changed while the payment was being prepared.
         state = InitialExecutionState();
+        _refreshFee();
         return;
       }
 
@@ -298,6 +302,15 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
         gasPrice: gasPrice,
         maxGas: gasLimit,
       );
+
+      if (currency != spendCurrency) {
+        // The blockchain was changed while the payment was being signed.
+        _discardSignedTransaction();
+        state = InitialExecutionState();
+        _refreshFee();
+        return;
+      }
+
       _signedCurrency = currency;
       signedNetworkFee = gasPrice * BigInt.from(gasLimit);
       signedReceiveAddress = address;
