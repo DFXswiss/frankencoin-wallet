@@ -212,7 +212,8 @@ class _SendOpenCryptoPayPageBodyState
     if (_effectsInstalled) return;
     reaction((_) => widget.sendVM.state, (ExecutionState state) {
       if (state is AwaitingConfirmationExecutionState) {
-        final spendCurrency = widget.sendVM.spendCurrency;
+        // The currency the payment was signed for, not the current selection.
+        final spendCurrency = widget.sendVM.signedCurrency!;
 
         showDialog<void>(
           context: context,
@@ -252,6 +253,9 @@ class _SendOpenCryptoPayPageBodyState
   }
 
   void _onSelectBlockchain(Blockchain blockchain) {
+    // Keep the blockchain fixed while a payment is being signed or confirmed.
+    if (widget.sendVM.state is IsExecutingState) return;
+
     switch (blockchain) {
       case Blockchain.ethereum:
         widget.sendVM.spendCurrency = CryptoCurrency.zchf;

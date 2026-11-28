@@ -25,6 +25,9 @@ class _FakeWeb3Client implements Web3Client {
   final signedTransactions = <Transaction>[];
   final estimateGasCalls = <Map<Symbol, dynamic>>[];
 
+  /// Called while a transaction is being signed.
+  void Function()? onSign;
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
     switch (invocation.memberName) {
@@ -36,6 +39,7 @@ class _FakeWeb3Client implements Web3Client {
       case #signTransaction:
         signedTransactions
             .add(invocation.positionalArguments[1] as Transaction);
+        onSign?.call();
         return Future<Uint8List>.value(Uint8List.fromList([0xc0, 0xff, 0xee]));
     }
     return super.noSuchMethod(invocation);
@@ -166,6 +170,7 @@ void main() {
         expect(viewModel.networkFee, signedFee);
         expect(viewModel.signedNetworkFee, signedFee);
         expect(viewModel.signedReceiveAddress, _payeeAddress);
+        expect(viewModel.signedCurrency, currency);
 
         // The gas limit is estimated for the actual transfer to the payee.
         expect(signed.to, EthereumAddress.fromHex(currency.address));
@@ -206,6 +211,26 @@ void main() {
         expect(viewModel.isFeeTooHigh, isTrue);
         expect(client.signedTransactions, isEmpty);
         expect(service.committedTransactions, isEmpty);
+        await expectLater(
+            viewModel.commitTransaction(viewModel.request), throwsException);
+        expect(service.committedTransactions, isEmpty);
+      });
+
+      test('blockchain changed while signing: nothing is offered or sent',
+          () async {
+        final viewModel =
+            createViewModel(currency, {currency.blockchain: 1500000000});
+        final otherCurrency = currencies.firstWhere((c) => c != currency);
+        client.onSign = () => viewModel.spendCurrency = otherCurrency;
+
+        await viewModel.createTransaction();
+
+        expect(client.signedTransactions, hasLength(1));
+        expect(
+            viewModel.state, isNot(isA<AwaitingConfirmationExecutionState>()));
+        expect(viewModel.state, isA<InitialExecutionState>());
+        expect(viewModel.signedCurrency, isNull);
+        expect(viewModel.signedNetworkFee, isNull);
         await expectLater(
             viewModel.commitTransaction(viewModel.request), throwsException);
         expect(service.committedTransactions, isEmpty);
