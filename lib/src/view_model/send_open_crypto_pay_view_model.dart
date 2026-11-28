@@ -1,16 +1,18 @@
 import 'dart:async';
 import 'dart:developer';
 
+import 'package:erc20/erc20.dart';
 import 'package:frankencoin_wallet/generated/i18n.dart';
 import 'package:frankencoin_wallet/src/core/open_crypto_pay/models.dart';
+import 'package:frankencoin_wallet/src/core/open_crypto_pay/open_crypto_pay_fee.dart';
 import 'package:frankencoin_wallet/src/core/open_crypto_pay/open_crypto_pay_service.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/stores/app_store.dart';
 import 'package:frankencoin_wallet/src/stores/balance_store.dart';
 import 'package:frankencoin_wallet/src/view_model/send_view_model.dart';
 import 'package:frankencoin_wallet/src/wallet/create_transaction.dart';
+import 'package:frankencoin_wallet/src/wallet/erc20_extension.dart';
 import 'package:frankencoin_wallet/src/wallet/is_evm_address.dart';
-import 'package:frankencoin_wallet/src/wallet/transaction_priority.dart';
 import 'package:mobx/mobx.dart';
 import 'package:web3dart/web3dart.dart';
 
@@ -27,22 +29,26 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
 
   SendOpenCryptoPayViewModelBase(
       this.appStore, this.openCryptoPayService, this.balanceStore,
-      {required this.request});
+      {required this.request}) {
+    reaction((_) => spendCurrency, (_) {
+      _resetFee();
+      _refreshFee();
+    });
+  }
 
   @observable
   BigInt cryptoAmount = BigInt.zero;
 
+  /// Current gas price (in wei) reported by the node of [spendCurrency].
   @observable
-  int _gasPrice = 0;
+  BigInt? _networkGasPrice;
 
+  /// Gas limit for the ERC-20 transfer of [cryptoAmount] in [spendCurrency].
   @observable
-  int _estimatedGas = 0;
+  int _gasLimit = 0;
 
   @observable
   int timeLeft = 0;
-
-  @observable
-  TransactionPriority priority = TransactionPriority.medium;
 
   @observable
   CryptoCurrency spendCurrency = CryptoCurrency.zchf;
@@ -50,12 +56,36 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   @observable
   ExecutionState state = InitialExecutionState();
 
+  /// Gas price (in wei) that is signed for this payment: the node's current
+  /// gas price, raised to the payee's minimum if that is within
+  /// [maxPayeeMinFeeMultiplier] times the node's price. `null` while the node's
+  /// price is unknown or if the payee's minimum exceeds the bound.
   @computed
-  int get estimatedFee {
-    final priorityFee =
-        EtherAmount.fromInt(EtherUnit.gwei, priority.tip).getInWei.toInt();
-    return (_gasPrice + priorityFee) * _estimatedGas;
+  BigInt? get gasPrice {
+    final networkGasPrice = _networkGasPrice;
+    if (networkGasPrice == null) return null;
+    return boundedOpenCryptoPayGasPrice(
+      networkGasPrice: networkGasPrice,
+      payeeMinFee: request.gasFees[spendCurrency.blockchain],
+    );
   }
+
+  /// Whether the payee asks for a gas price above the accepted bound.
+  @computed
+  bool get isFeeTooHigh => _networkGasPrice != null && gasPrice == null;
+
+  /// Network fee (in wei of the native asset) shown to the user, computed from
+  /// the same [gasPrice] and gas limit that are signed.
+  @computed
+  BigInt get networkFee => (gasPrice ?? BigInt.zero) * BigInt.from(_gasLimit);
+
+  /// Network fee (in wei) of the signed transaction awaiting confirmation.
+  @observable
+  BigInt? signedNetworkFee;
+
+  /// Receive address of the signed transaction awaiting confirmation.
+  @observable
+  String? signedReceiveAddress;
 
   @action
   bool needsRefill() {
@@ -91,14 +121,68 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   }
 
   @action
-  Future<void> updateGasPrice() async => _gasPrice =
-      (await appStore.getClient(spendCurrency.chainId).getGasPrice())
-          .getInWei
-          .toInt();
+  Future<void> updateGasPrice() async {
+    final currency = spendCurrency;
+    final networkGasPrice = await _fetchNetworkGasPrice(currency);
+    if (currency == spendCurrency && state is! IsExecutingState) {
+      _networkGasPrice = networkGasPrice;
+    }
+  }
+
+  /// Estimates the gas limit of the ERC-20 transfer. Before the payee's
+  /// receive address is known, the transfer to the own address is estimated.
+  @action
+  Future<void> estimateGas() async {
+    final currency = spendCurrency;
+    final gasLimit = await _estimateTransferGas(currency);
+    if (currency == spendCurrency && state is! IsExecutingState) {
+      _gasLimit = gasLimit;
+    }
+  }
+
+  Future<BigInt> _fetchNetworkGasPrice(CryptoCurrency currency) async =>
+      (await appStore.getClient(currency.chainId).getGasPrice()).getInWei;
+
+  Future<int> _estimateTransferGas(CryptoCurrency currency,
+      [String? receiveAddress]) async {
+    final sender = appStore.wallet!.currentAccount.primaryAddress.address;
+    final recipient = receiveAddress != null
+        ? EthereumAddress.fromHex(receiveAddress)
+        : sender;
+    final client = appStore.getClient(currency.chainId);
+    final contract = EthereumAddress.fromHex(currency.address);
+    final erc20 =
+        ERC20(client: client, address: contract, chainId: currency.chainId);
+    final gasLimit = await client.estimateGas(
+      sender: sender,
+      to: contract,
+      data: erc20.transferCallData(recipient, cryptoAmount),
+    );
+    return gasLimit.toInt();
+  }
 
   @action
-  Future<void> estimateGas() async => _estimatedGas =
-      (await appStore.getClient(spendCurrency.chainId).estimateGas()).toInt();
+  void _resetFee() {
+    _networkGasPrice = null;
+    _gasLimit = 0;
+  }
+
+  @action
+  void _setFee(BigInt networkGasPrice, int gasLimit) {
+    _networkGasPrice = networkGasPrice;
+    _gasLimit = gasLimit;
+  }
+
+  Future<void> _refreshFee() async {
+    // Keep the fee of a payment that is being signed or confirmed unchanged.
+    if (state is IsExecutingState) return;
+    try {
+      await updateGasPrice();
+      await estimateGas();
+    } catch (e) {
+      log('Failed to update the network fee: $e');
+    }
+  }
 
   @action
   void updateTimeLeft() {
@@ -106,18 +190,14 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
     timeLeft -= 1;
   }
 
-  Timer? _updateGasPriceTimer;
-  Timer? _estimateGasTimer;
+  Timer? _updateFeeTimer;
   Timer? _updateTimeLeftTimer;
 
   Future<void> syncFee() async {
-    await updateGasPrice();
-    await estimateGas();
+    await _refreshFee();
 
-    _updateGasPriceTimer = Timer.periodic(
-        const Duration(seconds: 10), (timer) async => await updateGasPrice());
-    _estimateGasTimer = Timer.periodic(
-        const Duration(seconds: 10), (timer) async => await estimateGas());
+    _updateFeeTimer = Timer.periodic(
+        const Duration(seconds: 10), (timer) async => await _refreshFee());
   }
 
   void startTimeLeft() {
@@ -126,8 +206,7 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   }
 
   void stopTimers() {
-    _updateGasPriceTimer?.cancel();
-    _estimateGasTimer?.cancel();
+    _updateFeeTimer?.cancel();
     _updateTimeLeftTimer?.cancel();
   }
 
@@ -137,66 +216,122 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
   }
 
   String? _signedTransaction;
+  CryptoCurrency? _signedCurrency;
 
+  /// Signs the payment and waits for the user's confirmation. Nothing is sent
+  /// to the payee before [commitTransaction] is called.
   @action
   Future<void> createTransaction() async {
+    final currency = spendCurrency;
     assert([
       CryptoCurrency.zchf,
       CryptoCurrency.polZCHF,
       CryptoCurrency.baseZCHF,
       CryptoCurrency.opZCHF,
       CryptoCurrency.arbZCHF
-    ].contains(spendCurrency));
+    ].contains(currency));
 
-    final client = appStore.getClient(spendCurrency.chainId);
+    final client = appStore.getClient(currency.chainId);
 
+    _discardSignedTransaction();
     state = CreatingExecutionState();
 
-    final address = await openCryptoPayService.getOpenCryptoPayAddress(
-        request.quote, request.callbackUrl, spendCurrency);
-
-    log(address);
-
-    if (!address.isEthereumAddress) {
-      state = FailureState(S.current.invalid_receive_address);
-      return;
-    }
-
-    if (balanceStore.getBalance(spendCurrency) < cryptoAmount) {
-      state = FailureState(S.current.not_enough_token(
-          spendCurrency.name,
-          balanceStore.getBalance(spendCurrency).toString(),
-          cryptoAmount.toString()));
-      return;
-    }
-
     try {
+      final address = await openCryptoPayService.getOpenCryptoPayAddress(
+          request.quote, request.callbackUrl, currency);
+
+      log(address);
+
+      if (!address.isEthereumAddress) {
+        state = FailureState(S.current.invalid_receive_address);
+        return;
+      }
+
+      if (balanceStore.getBalance(currency) < cryptoAmount) {
+        state = FailureState(S.current.not_enough_token(
+            currency.name,
+            balanceStore.getBalance(currency).toString(),
+            cryptoAmount.toString()));
+        return;
+      }
+
+      final networkGasPrice = await _fetchNetworkGasPrice(currency);
+      final gasPrice = boundedOpenCryptoPayGasPrice(
+        networkGasPrice: networkGasPrice,
+        payeeMinFee: request.gasFees[currency.blockchain],
+      );
+      if (gasPrice == null) {
+        if (currency == spendCurrency) _setFee(networkGasPrice, _gasLimit);
+        state = FailureState(S.current.open_crypto_pay_fee_too_high);
+        return;
+      }
+
+      final gasLimit = await _estimateTransferGas(currency, address);
+
+      if (currency != spendCurrency) {
+        // The blockchain was changed while the payment was being prepared.
+        state = InitialExecutionState();
+        return;
+      }
+
+      // The fee shown on the page and in the confirmation is computed from
+      // exactly the gas price and gas limit that are signed below.
+      _setFee(networkGasPrice, gasLimit);
+
       _signedTransaction = await prepareERC20Transaction(
         client,
         currentAccount: appStore.wallet!.currentAccount.primaryAddress,
         receiveAddress: address,
         amount: cryptoAmount,
-        contractAddress: spendCurrency.address,
-        chainId: spendCurrency.chainId,
-        gasPrice: request.gasFees[spendCurrency.blockchain]!,
+        contractAddress: currency.address,
+        chainId: currency.chainId,
+        gasPrice: gasPrice,
+        maxGas: gasLimit,
       );
-      await commitTransaction(request);
+      _signedCurrency = currency;
+      signedNetworkFee = gasPrice * BigInt.from(gasLimit);
+      signedReceiveAddress = address;
+      state = AwaitingConfirmationExecutionState();
     } catch (e) {
+      _discardSignedTransaction();
       state = FailureState(e.toString());
     }
   }
 
+  /// Discards the signed transaction after the user declined it.
+  @action
+  void declineTransaction() {
+    _discardSignedTransaction();
+    state = InitialExecutionState();
+  }
+
+  void _discardSignedTransaction() {
+    _signedTransaction = null;
+    _signedCurrency = null;
+    signedNetworkFee = null;
+    signedReceiveAddress = null;
+  }
+
+  /// Sends the signed transaction to the payee. Only valid after the user
+  /// confirmed the payment created by [createTransaction].
   @action
   Future<void> commitTransaction(OpenCryptoPayRequest request) async {
-    if (_signedTransaction == null) throw Exception("No pending transaction");
+    final signedTransaction = _signedTransaction;
+    final currency = _signedCurrency;
+    if (signedTransaction == null ||
+        currency == null ||
+        state is! AwaitingConfirmationExecutionState) {
+      throw Exception("No pending transaction");
+    }
+    _discardSignedTransaction();
     state = CommittingExecutionState();
     try {
       final txId = await openCryptoPayService.commitOpenCryptoPayRequest(
-        _signedTransaction!,
+        signedTransaction,
         callbackUrl: request.callbackUrl,
-        blockchain: spendCurrency.blockchain.name,
+        blockchain: currency.blockchain.name,
         quote: request.quote,
-        asset: spendCurrency.symbol,
+        asset: currency.symbol,
       );
       state = ExecutedSuccessfullyState(payload: txId);
     } catch (e) {

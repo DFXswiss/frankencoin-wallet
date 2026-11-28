@@ -169,8 +169,9 @@ class OpenCryptoPayService extends DFXAuthService {
         final method = transferAmount['method'] as String;
 
         final chain = Blockchain.getFromName(method);
-        if (chain != null) {
-          minFees[chain] = transferAmount['minFee'] as int;
+        final minFee = transferAmount['minFee'];
+        if (chain != null && minFee is int && minFee >= 0) {
+          minFees[chain] = minFee;
         }
 
         for (final asset in transferAmount['assets'] as List) {
