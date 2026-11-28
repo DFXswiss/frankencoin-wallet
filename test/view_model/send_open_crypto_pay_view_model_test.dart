@@ -286,6 +286,28 @@ void main() {
         expect(viewModel.isBlockchainLocked, isFalse);
       });
 
+      test('a second call cannot sign or send a second payment', () async {
+        final viewModel =
+            createViewModel(currency, {currency.blockchain: 1500000000});
+
+        // Two calls before the first one has finished (e.g. a double tap).
+        await Future.wait(
+            [viewModel.createTransaction(), viewModel.createTransaction()]);
+
+        expect(client.signedTransactions, hasLength(1));
+        expect(viewModel.state, isA<AwaitingConfirmationExecutionState>());
+
+        await viewModel.commitTransaction(viewModel.request);
+        expect(viewModel.state, isA<ExecutedSuccessfullyState>());
+
+        // Once paid, a further call does nothing.
+        await viewModel.createTransaction();
+
+        expect(client.signedTransactions, hasLength(1));
+        expect(viewModel.state, isA<ExecutedSuccessfullyState>());
+        expect(service.committedTransactions, ['c0ffee']);
+      });
+
       test('declined payment is never sent', () async {
         final viewModel =
             createViewModel(currency, {currency.blockchain: 1500000000});
