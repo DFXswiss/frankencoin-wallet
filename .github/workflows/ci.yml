@@ -1,0 +1,102 @@
+# Checks of every pull request and of every push to trunk.
+# Runs on GitHub-hosted runners only. No job reads a secret and the token is read-only, so pull requests from forks
+# get nothing; lib/secrets.g.dart is generated empty, as in the README. Keep every run under ten minutes: make a slow
+# job faster instead of raising timeout-minutes.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [trunk]
+  push:
+    branches: [trunk]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The Flutter release whose SDK packages pubspec.lock pins (leak_tracker 10.0.8, vm_service 14.3.1, Dart 3.7).
+  FLUTTER_VERSION: 3.29.3
+  FLUTTER_SHA256: 8a908a5add53c1dfc2031da29e58daefd59a6d1d52fb5cb61f5ee52c73e36e15
+
+jobs:
+  analyze:
+    name: Analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Flutter SDK
+        id: flutter-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/flutter
+          key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}
+      - name: Install Flutter
+        if: steps.flutter-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/flutter.tar.xz" \
+            "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "${FLUTTER_SHA256}  $RUNNER_TEMP/flutter.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$HOME"
+          rm "$RUNNER_TEMP/flutter.tar.xz"
+      - run: echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - name: Cache pub packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+      - run: flutter config --no-analytics
+      - run: flutter pub get --enforce-lockfile
+      - name: Generate code (README steps)
+        run: |
+          dart tool/generate_localization.dart
+          dart run build_runner build --delete-conflicting-outputs
+          echo 'const walletConnectProjectId = "";' > lib/secrets.g.dart
+      # Errors and warnings fail the check; infos are reported but do not fail it yet (the existing code has some).
+      - run: flutter analyze --no-fatal-infos
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Flutter SDK
+        id: flutter-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/flutter
+          key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}
+      - name: Install Flutter
+        if: steps.flutter-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/flutter.tar.xz" \
+            "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "${FLUTTER_SHA256}  $RUNNER_TEMP/flutter.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$HOME"
+          rm "$RUNNER_TEMP/flutter.tar.xz"
+      - run: echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - name: Cache pub packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+      - run: flutter config --no-analytics
+      - run: flutter pub get --enforce-lockfile
+      - name: Generate code (README steps)
+        run: |
+          dart tool/generate_localization.dart
+          dart run build_runner build --delete-conflicting-outputs
+          echo 'const walletConnectProjectId = "";' > lib/secrets.g.dart
+      - run: flutter test
