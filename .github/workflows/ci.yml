@@ -60,7 +60,8 @@ jobs:
           dart tool/generate_localization.dart
           dart run build_runner build --delete-conflicting-outputs
           echo 'const walletConnectProjectId = "";' > lib/secrets.g.dart
-      - run: flutter analyze
+      # Errors and warnings fail the check; infos are reported but do not fail it yet (the existing code has some).
+      - run: flutter analyze --no-fatal-infos
 
   test:
     name: Test

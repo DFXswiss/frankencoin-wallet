@@ -56,9 +56,10 @@ flutter run
 We welcome contributions from the community! If you find a bug or have a new feature suggestion, please create an issue
 on this repository.
 
-Pull requests go to `trunk`. Every pull request and every push to `trunk` runs `flutter analyze` and `flutter test`
-on GitHub-hosted runners (`.github/workflows/ci.yml`), with Flutter 3.29.3, the version `pubspec.lock` was resolved
-with, after the code generation steps above and with an empty `lib/secrets.g.dart`.
+Pull requests go to `trunk`. Every pull request and every push to `trunk` runs `flutter analyze --no-fatal-infos`
+(errors and warnings fail it) and `flutter test` on GitHub-hosted runners (`.github/workflows/ci.yml`), with Flutter
+3.29.3, the version `pubspec.lock` was resolved with, after the code generation steps above and with an empty
+`lib/secrets.g.dart`. Both checks, Analyze and Test, are required before a merge.
 
 ## License
 

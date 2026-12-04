@@ -2,12 +2,10 @@ import 'dart:async';
 import 'dart:developer';
 
 import 'package:erc20/erc20.dart';
-import 'package:frankencoin_wallet/src/core/fiat_conversion_service.dart';
 import 'package:frankencoin_wallet/src/entities/balance_info.dart';
 import 'package:frankencoin_wallet/src/entities/blockchain.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/entities/custom_erc20_token.dart';
-import 'package:frankencoin_wallet/src/entities/fiat_conversion_rate.dart';
 import 'package:frankencoin_wallet/src/stores/app_store.dart';
 import 'package:frankencoin_wallet/src/stores/custom_erc20_token_store.dart';
 import 'package:frankencoin_wallet/src/utils/fast_hash.dart';
@@ -154,20 +152,6 @@ abstract class BalanceStoreBase with Store {
     }
 
     return balances;
-  }
-
-  Future<FiatConversionRate> _updateFiatBalance(String crypto) async {
-    final balance = await FiatConversionService.fetchPrice(
-      crypto: crypto,
-      fiat: nativeFiat,
-      torOnly: false,
-    );
-
-    return FiatConversionRate(
-      cryptoSymbol: crypto,
-      fitaSymbol: nativeFiat,
-      balance: balance,
-    );
   }
 
   BigInt getBalance(CryptoCurrency currency) =>
