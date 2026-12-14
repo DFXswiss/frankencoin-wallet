@@ -1,31 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frankencoin_wallet/src/core/swap/swap_routes/swap_route.dart';
-import 'package:frankencoin_wallet/src/core/swap/swap_service.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
-import 'package:frankencoin_wallet/src/entities/custom_erc20_token.dart';
 import 'package:frankencoin_wallet/src/view_model/send_view_model.dart';
 import 'package:frankencoin_wallet/src/view_model/swap_view_model.dart';
 
 import '../helpers/fake_wallet_environment.dart';
-
-/// The swap provider lies outside the view model: it quotes 1:1.
-class _FakeSwapRoute implements SwapRoute {
-  @override
-  Future<BigInt> estimateReturn(BigInt amount) async => amount;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _FakeSwapService implements SwapService {
-  @override
-  SwapRoute getRoute(
-          CustomErc20Token spendCurrency, CustomErc20Token receiveCurrency) =>
-      _FakeSwapRoute();
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 void main() {
   late SwapViewModel vm;
@@ -35,7 +13,7 @@ void main() {
     vm = SwapViewModel(
       appStore,
       SendViewModel(FakeBalanceStore({}), appStore),
-      _FakeSwapService(),
+      FakeSwapService(),
     );
   });
 

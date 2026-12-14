@@ -1,5 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
+import 'package:frankencoin_wallet/src/core/bottom_sheet_service.dart';
+import 'package:frankencoin_wallet/src/core/dfx/dfx_swap_service.dart';
+import 'package:frankencoin_wallet/src/core/swap/swap_routes/swap_route.dart';
+import 'package:frankencoin_wallet/src/core/swap/swap_service.dart';
+import 'package:frankencoin_wallet/src/entities/balance_info.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/entities/custom_erc20_token.dart';
 import 'package:frankencoin_wallet/src/stores/app_store.dart';
@@ -8,7 +14,9 @@ import 'package:frankencoin_wallet/src/wallet/wallet.dart';
 import 'package:frankencoin_wallet/src/wallet/wallet_account.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:web3dart/web3dart.dart' show EthPrivateKey, Web3Client;
+import 'package:mobx/mobx.dart';
+import 'package:web3dart/web3dart.dart'
+    show Credentials, EthPrivateKey, EthereumAddress, Web3Client;
 
 /// Test doubles for what lies outside the code under test: the HTTP services,
 /// the blockchain node (JSON-RPC), the stores and the wallet keys. The code
@@ -128,12 +136,91 @@ class FakeBalanceStore implements BalanceStore {
   final Map<String, BigInt> _balances;
 
   @override
+  ObservableMap<String, BalanceInfo> balances = ObservableMap();
+
+  @override
   BigInt getBalance(CryptoCurrency currency) =>
       _balances[currency.balanceId] ?? BigInt.zero;
 
   @override
   BigInt getCustomBalance(CustomErc20Token currency) =>
       _balances[currency.balanceId] ?? BigInt.zero;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A swap provider that quotes 1:1 and executes every swap it is given.
+class FakeSwapRoute implements SwapRoute {
+  static const swapTxId = '0xswapped';
+
+  final List<BigInt> executedAmounts = [];
+
+  @override
+  SwapRouteProvider get provider => SwapRouteProvider.fpsContract;
+
+  @override
+  bool get requireApprove => false;
+
+  @override
+  Future<BigInt> estimateReturn(BigInt amount) async => amount;
+
+  @override
+  Future<bool> isAvailable(BigInt amount, EthereumAddress address) async =>
+      true;
+
+  @override
+  Future<String> routeAction(
+      BigInt amount, BigInt expectedReturn, Credentials credentials) async {
+    executedAmounts.add(amount);
+    return swapTxId;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakeSwapService implements SwapService {
+  final FakeSwapRoute route = FakeSwapRoute();
+
+  @override
+  SwapRoute getRoute(
+          CustomErc20Token spendCurrency, CustomErc20Token receiveCurrency) =>
+      route;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Records the bottom sheets instead of showing them.
+class FakeBottomSheetService implements BottomSheetService {
+  final List<Widget> sheets = [];
+
+  @override
+  Future<dynamic> queueBottomSheet({
+    required Widget widget,
+    bool isModalDismissible = false,
+  }) async {
+    sheets.add(widget);
+    return null;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Records the launches of the external swap provider.
+class FakeDFXSwapService implements DFXSwapService {
+  final List<BigInt> launchedAmounts = [];
+
+  @override
+  Future<void> launchProvider(
+      BuildContext context,
+      CryptoCurrency spendCurrency,
+      CryptoCurrency receiveCurrency,
+      BigInt amount) async {
+    launchedAmounts.add(amount);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

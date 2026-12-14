@@ -70,7 +70,7 @@ void main() {
     });
 
     group('parseFixed rejects malformed values', () {
-      for (final value in ['.', '1.2.3', '1e18', '1 ', 'abc']) {
+      for (final value in ['', '.', '1.2.3', '1e18', '1 ', 'abc']) {
         test('Parse "$value"', () {
           expect(() => parseFixed(value, 18), throwsA(isA<Exception>()));
         });
@@ -93,6 +93,10 @@ void main() {
 
     test('Parse 1. with 18 decimals', () {
       expect(parseFixed("1.", 18), BigInt.parse("1000000000000000000"));
+    });
+
+    test('Parse .5 with 18 decimals', () {
+      expect(parseFixed(".5", 18), BigInt.parse("500000000000000000"));
     });
   });
 }

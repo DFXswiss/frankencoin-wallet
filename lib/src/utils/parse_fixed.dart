@@ -11,7 +11,9 @@ BigInt parseFixed(String value, int? decimals) {
     throw Exception("negative values are not supported, value, $value");
   }
 
-  if (value == ".") throw Exception("missing value, value, $value");
+  if (value.isEmpty || value == ".") {
+    throw Exception("missing value, value, $value");
+  }
 
   // Only digits and at most one decimal point: BigInt.parse would otherwise
   // accept a sign in the whole or the fractional part
@@ -32,7 +34,8 @@ BigInt parseFixed(String value, int? decimals) {
         "fractional component exceeds decimals, underflow, parseFixed");
   }
 
-  final wholeValue = BigInt.parse(whole);
+  // ".5" has an empty whole part
+  final wholeValue = whole.isEmpty ? BigInt.zero : BigInt.parse(whole);
   final fractionValue = fraction.isEmpty
       ? BigInt.zero
       : BigInt.parse(fraction.padRight(decimals, "0"));
