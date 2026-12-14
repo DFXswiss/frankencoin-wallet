@@ -10,6 +10,7 @@ import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/entities/custom_erc20_token.dart';
 import 'package:frankencoin_wallet/src/stores/app_store.dart';
 import 'package:frankencoin_wallet/src/utils/format_fixed.dart';
+import 'package:frankencoin_wallet/src/utils/parse_fixed.dart';
 import 'package:frankencoin_wallet/src/view_model/send_view_model.dart';
 import 'package:frankencoin_wallet/src/widgets/swap_progress_modal.dart';
 import 'package:mobx/mobx.dart';
@@ -69,11 +70,28 @@ abstract class SwapViewModelBase with Store {
   bool get isReadyToCreate =>
       state is InitialExecutionState && investAmount > BigInt.zero;
 
+  /// Sets [investAmount] from the text of the amount field. Empty, malformed
+  /// and negative input sets zero, which disables the swap.
+  @action
+  void setInvestAmountFromText(String text) {
+    BigInt amount;
+    try {
+      amount = parseFixed(text.replaceAll(",", "."), sendCurrency.decimals);
+    } catch (_) {
+      amount = BigInt.zero;
+    }
+
+    if (amount != investAmount) investAmount = amount;
+  }
+
   CancelableOperation? _completer;
 
   @action
   Future<void> updateExpectedReturn() async {
     if (investAmount == BigInt.zero) {
+      // A pending estimate for an earlier amount must not overwrite this
+      _completer?.cancel();
+      isLoadingEstimate = false;
       expectedReturn = BigInt.zero;
       return;
     }

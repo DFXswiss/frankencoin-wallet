@@ -1,5 +1,6 @@
 import 'package:convert/convert.dart';
 import 'package:erc20/erc20.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:web3dart/web3dart.dart';
 
 extension PrepareTransaction on ERC20 {
@@ -13,6 +14,10 @@ extension PrepareTransaction on ERC20 {
     required Credentials credentials,
     Transaction? transaction,
   }) async {
+    // Runtime check: the ABI encoder only rejects negative values with an
+    // assert, which is not executed in release builds
+    ensurePositiveAmount(amount);
+
     final function = self.abi.functions[7];
     assert(checkSignature(function, 'a9059cbb'));
     final params = [recipient, amount];
