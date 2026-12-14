@@ -1,12 +1,23 @@
+final _unsignedDecimal = RegExp(r'^[0-9]*\.?[0-9]*$');
+
+/// Parses a non-negative decimal string into its integer representation with
+/// [decimals] decimals. Negative values are rejected, because the result is
+/// used for amounts to send, swap or pay.
 BigInt parseFixed(String value, int? decimals) {
   decimals ??= 0;
   final multiplier = getMultiplier(decimals);
 
-// Is it negative?
-  final negative = (value.substring(0, 1) == "-");
-  if (negative) value = value.substring(1);
+  if (value.startsWith("-")) {
+    throw Exception("negative values are not supported, value, $value");
+  }
 
   if (value == ".") throw Exception("missing value, value, $value");
+
+  // Only digits and at most one decimal point: BigInt.parse would otherwise
+  // accept a sign in the whole or the fractional part
+  if (!_unsignedDecimal.hasMatch(value)) {
+    throw Exception("invalid value, value, $value");
+  }
 
 // Split it into a whole and fractional part
   final comps = value.split(".");
@@ -27,11 +38,7 @@ BigInt parseFixed(String value, int? decimals) {
   final fractionValue = BigInt.parse(fraction);
   final multiplierValue = BigInt.parse(multiplier);
 
-  var wei = (wholeValue * multiplierValue) + fractionValue;
-
-  if (negative) wei *= BigInt.from(-1);
-
-  return wei;
+  return (wholeValue * multiplierValue) + fractionValue;
 }
 
 // Returns a string "1" followed by decimal "0"s

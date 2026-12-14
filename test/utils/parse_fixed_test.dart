@@ -56,5 +56,17 @@ void main() {
             throwsA(isA<Exception>()));
       });
     });
+
+    group('parseFixed rejects negative and signed values', () {
+      for (final value in ['-16', '-0.5', '-0', '0.-5', '1.-5', '+1', '--5']) {
+        test('Parse $value', () {
+          expect(() => parseFixed(value, 18), throwsA(isA<Exception>()));
+        });
+      }
+
+      test('Parse 0', () {
+        expect(parseFixed("0", 18), BigInt.zero);
+      });
+    });
   });
 }

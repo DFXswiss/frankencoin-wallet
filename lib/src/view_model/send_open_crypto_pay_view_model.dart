@@ -7,6 +7,7 @@ import 'package:frankencoin_wallet/src/core/open_crypto_pay/open_crypto_pay_serv
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/stores/app_store.dart';
 import 'package:frankencoin_wallet/src/stores/balance_store.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:frankencoin_wallet/src/view_model/send_view_model.dart';
 import 'package:frankencoin_wallet/src/wallet/create_transaction.dart';
 import 'package:frankencoin_wallet/src/wallet/is_evm_address.dart';
@@ -59,6 +60,10 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
 
   @action
   bool needsRefill() {
+    // A non-positive amount is never paid, so no currency is selected and no
+    // top-up is started for it; createTransaction rejects it
+    if (!isPositiveAmount(cryptoAmount)) return true;
+
     for (final zchf in [
       CryptoCurrency.polZCHF,
       CryptoCurrency.baseZCHF,
@@ -140,6 +145,11 @@ abstract class SendOpenCryptoPayViewModelBase with Store {
 
   @action
   Future<void> createTransaction() async {
+    if (!isPositiveAmount(cryptoAmount)) {
+      state = FailureState(NonPositiveAmountException(cryptoAmount).toString());
+      return;
+    }
+
     assert([
       CryptoCurrency.zchf,
       CryptoCurrency.polZCHF,

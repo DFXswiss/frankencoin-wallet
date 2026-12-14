@@ -8,6 +8,7 @@ import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/entities/custom_erc20_token.dart';
 import 'package:frankencoin_wallet/src/stores/app_store.dart';
 import 'package:frankencoin_wallet/src/stores/balance_store.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:frankencoin_wallet/src/utils/parse_fixed.dart';
 import 'package:frankencoin_wallet/src/view_model/send_view_model.dart';
 import 'package:frankencoin_wallet/src/wallet/create_transaction.dart';
@@ -116,8 +117,15 @@ abstract class SendAssetViewModelBase with Store {
 
   @action
   Future<void> createTransaction() async {
-    final cryptoAmount = parseFixed(
-        rawCryptoAmount.replaceAll(",", "."), spendCurrency.decimals);
+    final BigInt cryptoAmount;
+    try {
+      cryptoAmount = parseFixed(
+          rawCryptoAmount.replaceAll(",", "."), spendCurrency.decimals);
+      ensurePositiveAmount(cryptoAmount);
+    } catch (e) {
+      state = FailureState(e.toString());
+      return;
+    }
 
     final client = appStore.getClient(spendCurrency.chainId);
 

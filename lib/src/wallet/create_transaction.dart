@@ -1,4 +1,5 @@
 import 'package:erc20/erc20.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:frankencoin_wallet/src/wallet/erc20_extension.dart';
 import 'package:frankencoin_wallet/src/wallet/transaction_priority.dart';
 import 'package:web3dart/web3dart.dart';
@@ -12,6 +13,8 @@ Future<Future<String> Function()?> createNativeTransaction(
   required int chainId,
   required TransactionPriority priority,
 }) async {
+  ensurePositiveAmount(amount);
+
   final transaction = Transaction(
     from: currentAccount.address,
     to: EthereumAddress.fromHex(receiveAddress),
@@ -36,6 +39,8 @@ Future<Future<String> Function()?> createERC20Transaction(
   required int chainId,
   required TransactionPriority priority,
 }) async {
+  ensurePositiveAmount(amount);
+
   final transaction = Transaction(
     from: currentAccount.address,
     to: EthereumAddress.fromHex(contractAddress),
@@ -67,7 +72,9 @@ Future<String> prepareERC20Transaction(
   required int chainId,
   TransactionPriority? priority,
   int? gasPrice,
-}) {
+}) async {
+  ensurePositiveAmount(amount);
+
   final transaction = Transaction(
     from: currentAccount.address,
     to: EthereumAddress.fromHex(contractAddress),

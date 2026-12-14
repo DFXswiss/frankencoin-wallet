@@ -68,6 +68,38 @@ void main() {
         expect(uri.chainId, 1);
         expect(uri.amount, "1.1");
       });
+
+      for (final raw in ['-$rawAmount', '0']) {
+        test('Reject transfer with amount $raw', () {
+          expect(
+              () => ERC681URI
+                  .fromString('ethereum:$receiverAddress@1?value=$raw'),
+              throwsA(isA<PaymentURIParseException>()));
+        });
+
+        test('Reject erc20-transfer with amount $raw', () {
+          expect(
+              () => ERC681URI.fromString(
+                  'ethereum:${sendCurrency.address}@1/transfer?address=$receiverAddress&uint256=$raw'),
+              throwsA(isA<PaymentURIParseException>()));
+        });
+      }
+
+      for (final raw in ['-16', '0', '0.0']) {
+        test('Reject transfer with decimal amount $raw', () {
+          expect(
+              () => ERC681URI
+                  .fromString('ethereum:$receiverAddress@1?amount=$raw'),
+              throwsA(isA<PaymentURIParseException>()));
+        });
+      }
+
+      test('Parse transfer with decimal amount', () {
+        final uri =
+            ERC681URI.fromString('ethereum:$receiverAddress@1?amount=1.1');
+
+        expect(uri.amount, "1.1");
+      });
     });
   });
 }

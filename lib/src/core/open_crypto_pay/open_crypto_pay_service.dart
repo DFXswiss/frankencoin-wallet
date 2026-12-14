@@ -8,6 +8,7 @@ import 'package:frankencoin_wallet/src/core/open_crypto_pay/models.dart';
 import 'package:frankencoin_wallet/src/entities/blockchain.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/stores/open_crypto_pay_store.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:frankencoin_wallet/src/utils/parse_fixed.dart';
 import 'package:frankencoin_wallet/src/wallet/payment_uri.dart';
 import 'package:frankencoin_wallet/src/wallet/wallet_account.dart';
@@ -133,15 +134,34 @@ class OpenCryptoPayService extends DFXAuthService {
     final params = await _getOpenCryptoPayParams(url);
 
     return OpenCryptoPayRequest(
-        address: "",
-        amount: parseFixed(params.$2[defaultAsset]!, defaultAsset.decimals),
-        receiverName: params.$1.displayName ?? "Unknown",
-        expiry: params.$1.expiration.difference(DateTime.now()).inSeconds,
-        blockchains: params.$2.keys.map((e) => e.blockchain).toList(),
-        callbackUrl: params.$1.callbackUrl,
-        gasFees: params.$1.minFees,
-        quote: params.$1.id,
+      address: "",
+      amount:
+          parseInvoiceAmount(params.$2[defaultAsset], defaultAsset.decimals),
+      receiverName: params.$1.displayName ?? "Unknown",
+      expiry: params.$1.expiration.difference(DateTime.now()).inSeconds,
+      blockchains: params.$2.keys.map((e) => e.blockchain).toList(),
+      callbackUrl: params.$1.callbackUrl,
+      gasFees: params.$1.minFees,
+      quote: params.$1.id,
     );
+  }
+
+  /// Parses the invoice amount supplied by the merchant and rejects missing,
+  /// malformed, zero and negative amounts before any currency is selected.
+  static BigInt parseInvoiceAmount(String? rawAmount, int decimals) {
+    BigInt? amount;
+    if (rawAmount != null) {
+      try {
+        amount = parseFixed(rawAmount.trim(), decimals);
+      } catch (_) {
+        amount = null;
+      }
+    }
+
+    if (amount == null || !isPositiveAmount(amount)) {
+      throw OpenCryptoPayException('Invalid payment amount: $rawAmount');
+    }
+    return amount;
   }
 
   Future<String> _getLightningAddress() async {
