@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:developer';
 
 import 'package:convert/convert.dart';
 import 'package:eth_sig_util/eth_sig_util.dart';
