@@ -5,43 +5,38 @@ import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:frankencoin_wallet/src/wallet/create_transaction.dart';
 import 'package:frankencoin_wallet/src/wallet/erc20_extension.dart';
 import 'package:frankencoin_wallet/src/wallet/transaction_priority.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:web3dart/web3dart.dart';
+
+import '../helpers/fake_wallet_environment.dart';
 
 void main() {
   // The guards under test are plain runtime checks. This flag only documents
-  // in which mode the run happened (flutter test enables asserts by default,
-  // `flutter test --no-enable-asserts` would not).
+  // in which mode the run happened: flutter test always enables asserts; the
+  // same functions were also run with `dart --no-enable-asserts`.
   var assertsEnabled = false;
   assert(assertsEnabled = true);
 
-  group('transaction boundary rejects non-positive amounts', () {
-    const receiveAddress = '0xCf99569890771d869BfC28C776D07F59b0636D72';
+  late FakeNetwork network;
+  late Web3Client client;
+
+  setUp(() {
+    network = FakeNetwork();
+    client = network.web3Client();
+  });
+
+  test('ensurePositiveAmount accepts a positive amount', () {
+    ensurePositiveAmount(BigInt.one);
+    expect(isPositiveAmount(BigInt.one), isTrue);
+    expect(NonPositiveAmountException(BigInt.zero).toString(),
+        'Invalid amount: the amount must be greater than zero');
+  });
+
+  group(
+      'transaction boundary rejects non-positive amounts '
+      '(asserts ${assertsEnabled ? 'enabled' : 'disabled'})', () {
     const asset = CryptoCurrency.polZCHF;
-    final credentials = EthPrivateKey.fromHex(
-        '0x1111111111111111111111111111111111111111111111111111111111111111');
-    final negativeAmount = BigInt.parse('-16000000000000000000');
 
-    late int requests;
-    late Web3Client client;
-
-    setUp(() {
-      requests = 0;
-      client = Web3Client(
-        'https://rpc.example.invalid',
-        MockClient((request) async {
-          requests += 1;
-          return http.Response('{}', 500);
-        }),
-      );
-    });
-
-    test('runs with asserts ${assertsEnabled ? 'enabled' : 'disabled'}', () {
-      expect(isPositiveAmount(BigInt.one), isTrue);
-    });
-
-    for (final amount in [negativeAmount, BigInt.zero]) {
+    for (final amount in [zchfUnits('-16'), BigInt.zero]) {
       test('ensurePositiveAmount throws for $amount', () {
         expect(() => ensurePositiveAmount(amount),
             throwsA(isA<NonPositiveAmountException>()));
@@ -51,8 +46,8 @@ void main() {
         await expectLater(
           prepareERC20Transaction(
             client,
-            currentAccount: credentials,
-            receiveAddress: receiveAddress,
+            currentAccount: testCredentials,
+            receiveAddress: receiverAddress,
             amount: amount,
             contractAddress: asset.address,
             chainId: asset.chainId,
@@ -60,15 +55,15 @@ void main() {
           ),
           throwsA(isA<NonPositiveAmountException>()),
         );
-        expect(requests, 0);
+        expect(network.requestCount, 0);
       });
 
       test('createERC20Transaction rejects $amount before signing', () async {
         await expectLater(
           createERC20Transaction(
             client,
-            currentAccount: credentials,
-            receiveAddress: receiveAddress,
+            currentAccount: testCredentials,
+            receiveAddress: receiverAddress,
             amount: amount,
             contractAddress: asset.address,
             chainId: asset.chainId,
@@ -76,15 +71,15 @@ void main() {
           ),
           throwsA(isA<NonPositiveAmountException>()),
         );
-        expect(requests, 0);
+        expect(network.requestCount, 0);
       });
 
       test('createNativeTransaction rejects $amount before signing', () async {
         await expectLater(
           createNativeTransaction(
             client,
-            currentAccount: credentials,
-            receiveAddress: receiveAddress,
+            currentAccount: testCredentials,
+            receiveAddress: receiverAddress,
             amount: amount,
             contractAddress: '',
             chainId: asset.chainId,
@@ -92,7 +87,7 @@ void main() {
           ),
           throwsA(isA<NonPositiveAmountException>()),
         );
-        expect(requests, 0);
+        expect(network.requestCount, 0);
       });
 
       test('ERC20.prepareTransfer rejects $amount before encoding', () async {
@@ -104,31 +99,102 @@ void main() {
 
         await expectLater(
           erc20.prepareTransfer(
-            EthereumAddress.fromHex(receiveAddress),
+            EthereumAddress.fromHex(receiverAddress),
             amount,
-            credentials: credentials,
+            credentials: testCredentials,
           ),
           throwsA(isA<NonPositiveAmountException>()),
         );
-        expect(requests, 0);
+        expect(network.requestCount, 0);
+      });
+    }
+  });
+
+  group('transaction boundary signs positive amounts', () {
+    final amount = zchfUnits('16');
+
+    for (final chainId in [1, 137]) {
+      test('createNativeTransaction signs and sends on chain $chainId',
+          () async {
+        final send = await createNativeTransaction(
+          client,
+          currentAccount: testCredentials,
+          receiveAddress: receiverAddress,
+          amount: amount,
+          contractAddress: '',
+          chainId: chainId,
+          priority: TransactionPriority.medium,
+        );
+
+        expect(network.rpcMethods, isNot(contains('eth_sendRawTransaction')));
+        expect(await send!(), sentTxHash);
+        expect(network.rpcMethods, contains('eth_sendRawTransaction'));
       });
     }
 
-    test('prepareERC20Transaction lets a positive amount reach the client',
-        () async {
-      await expectLater(
-        prepareERC20Transaction(
+    for (final asset in [CryptoCurrency.zchf, CryptoCurrency.polZCHF]) {
+      test('createERC20Transaction transfers on chain ${asset.chainId}',
+          () async {
+        final send = await createERC20Transaction(
           client,
-          currentAccount: credentials,
-          receiveAddress: receiveAddress,
-          amount: BigInt.parse('16000000000000000000'),
+          currentAccount: testCredentials,
+          receiveAddress: receiverAddress,
+          amount: amount,
           contractAddress: asset.address,
           chainId: asset.chainId,
-          gasPrice: 1,
-        ),
-        throwsA(isNot(isA<NonPositiveAmountException>())),
+          priority: TransactionPriority.medium,
+        );
+
+        expect(network.requestCount, 0);
+        expect(await send!(), sentTxHash);
+        expect(network.rpcMethods, contains('eth_sendRawTransaction'));
+      });
+    }
+
+    final prepareCases = [
+      (CryptoCurrency.polZCHF, null, 1, false),
+      (CryptoCurrency.zchf, TransactionPriority.fast, null, true),
+      (CryptoCurrency.zchf, null, null, false),
+    ];
+    for (final (asset, priority, gasPrice, isEIP1559) in prepareCases) {
+      test(
+          'prepareERC20Transaction signs without sending '
+          '(chain ${asset.chainId}, priority $priority, gas price $gasPrice)',
+          () async {
+        final signed = await prepareERC20Transaction(
+          client,
+          currentAccount: testCredentials,
+          receiveAddress: receiverAddress,
+          amount: amount,
+          contractAddress: asset.address,
+          chainId: asset.chainId,
+          priority: priority,
+          gasPrice: gasPrice,
+        );
+
+        expect(signed, matches(RegExp(r'^[0-9a-f]+$')));
+        expect(signed.startsWith('02'), isEIP1559);
+        // The transfer call data with the encoded positive amount
+        expect(signed, contains('a9059cbb'));
+        expect(signed, contains(amount.toRadixString(16).padLeft(64, '0')));
+        expect(network.rpcMethods, isNot(contains('eth_sendRawTransaction')));
+      });
+    }
+
+    test('ERC20.prepareTransfer signs without a base transaction', () async {
+      final erc20 = ERC20(
+        client: client,
+        address: EthereumAddress.fromHex(CryptoCurrency.polZCHF.address),
+        chainId: CryptoCurrency.polZCHF.chainId,
       );
-      expect(requests, greaterThan(0));
+
+      final signed = await erc20.prepareTransfer(
+        EthereumAddress.fromHex(receiverAddress),
+        amount,
+        credentials: testCredentials,
+      );
+
+      expect(signed, contains(amount.toRadixString(16).padLeft(64, '0')));
     });
   });
 }

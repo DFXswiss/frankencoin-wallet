@@ -19,23 +19,23 @@ BigInt parseFixed(String value, int? decimals) {
     throw Exception("invalid value, value, $value");
   }
 
-// Split it into a whole and fractional part
+// Split it into a whole and fractional part (the check above allows at most
+// one decimal point)
   final comps = value.split(".");
-  if (comps.length > 2) {
-    throw Exception("too many decimal points, value, $value");
-  }
 
-  var whole = comps.isNotEmpty ? comps[0] : "0";
-  var fraction = (comps.length == 2 ? comps[1] : "0").padRight(decimals, "0");
+  final whole = comps[0];
+  final fraction = comps.length == 2 ? comps[1] : "";
 
   // Check the fraction doesn't exceed our decimals size
-  if (fraction.length > multiplier.length - 1) {
+  if (fraction.length > decimals) {
     throw Exception(
         "fractional component exceeds decimals, underflow, parseFixed");
   }
 
   final wholeValue = BigInt.parse(whole);
-  final fractionValue = BigInt.parse(fraction);
+  final fractionValue = fraction.isEmpty
+      ? BigInt.zero
+      : BigInt.parse(fraction.padRight(decimals, "0"));
   final multiplierValue = BigInt.parse(multiplier);
 
   return (wholeValue * multiplierValue) + fractionValue;

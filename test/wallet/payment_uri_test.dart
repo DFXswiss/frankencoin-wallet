@@ -94,6 +94,33 @@ void main() {
         });
       }
 
+      test('Reject transfer with malformed decimal amount', () {
+        expect(
+            () =>
+                ERC681URI.fromString('ethereum:$receiverAddress@1?amount=abc'),
+            throwsA(isA<PaymentURIParseException>()));
+      });
+
+      test('Reject a URI with another scheme', () {
+        expect(() => ERC681URI.fromString('bitcoin:$receiverAddress'),
+            throwsA(isA<PaymentURIParseException>()));
+      });
+
+      test('Reject erc20-transfer without receiver', () {
+        expect(
+            () => ERC681URI.fromString(
+                'ethereum:${sendCurrency.address}@1/transfer?uint256=$rawAmount'),
+            throwsA(isA<PaymentURIParseException>()));
+      });
+
+      test('Parse erc20-transfer of an unknown token with 18 decimals', () {
+        final uri = ERC681URI.fromString(
+            'ethereum:0x1111111111111111111111111111111111111111@1/transfer?address=$receiverAddress&uint256=$rawAmount');
+
+        expect(uri.asset, null);
+        expect(uri.amount, "1.1");
+      });
+
       test('Parse transfer with decimal amount', () {
         final uri =
             ERC681URI.fromString('ethereum:$receiverAddress@1?amount=1.1');

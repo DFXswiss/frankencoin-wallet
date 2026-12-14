@@ -1,145 +1,231 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frankencoin_wallet/generated/i18n.dart';
 import 'package:frankencoin_wallet/src/core/open_crypto_pay/exceptions.dart';
 import 'package:frankencoin_wallet/src/core/open_crypto_pay/lnurl.dart';
 import 'package:frankencoin_wallet/src/core/open_crypto_pay/models.dart';
 import 'package:frankencoin_wallet/src/core/open_crypto_pay/open_crypto_pay_service.dart';
 import 'package:frankencoin_wallet/src/entities/blockchain.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
-import 'package:frankencoin_wallet/src/stores/app_store.dart';
-import 'package:frankencoin_wallet/src/stores/balance_store.dart';
 import 'package:frankencoin_wallet/src/stores/open_crypto_pay_store.dart';
 import 'package:frankencoin_wallet/src/view_model/send_open_crypto_pay_view_model.dart';
 import 'package:frankencoin_wallet/src/view_model/send_view_model.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class _FakeAppStore implements AppStore {
-  _FakeAppStore(this.httpClient);
+import '../../helpers/fake_wallet_environment.dart';
 
-  @override
-  final http.Client httpClient;
+const _payHost = 'pay.example.com';
+const _invoicePath = '/v1/lnurlp/pl_test';
+const _callbackUrl = 'https://$_payHost/v1/lnurlp/cb/pl_test';
+const _merchantTxId = '0xmerchant_tx';
 
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _FakeBalanceStore implements BalanceStore {
-  _FakeBalanceStore(this._balances);
-
-  final Map<CryptoCurrency, BigInt> _balances;
-
-  @override
-  BigInt getBalance(CryptoCurrency currency) =>
-      _balances[currency] ?? BigInt.zero;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-String _invoiceBody(String amount) => jsonEncode({
-      'callback': 'https://pay.example.com/v1/lnurlp/cb/pl_test',
+String _invoiceBody(String amount, {String method = 'Polygon'}) => jsonEncode({
+      'callback': _callbackUrl,
       'displayName': 'Test Merchant',
       'quote': {'id': 'quote_test', 'expiration': '2099-01-01T00:00:00.000Z'},
       'transferAmounts': [
         {
-          'method': 'Polygon',
+          'method': method,
           'minFee': 0,
           'assets': [
-            {'asset': 'ZCHF', 'amount': amount}
+            {'asset': 'ZCHF', 'amount': amount},
           ],
-        }
+        },
       ],
     });
 
 void main() {
-  final lnUrl = encodeLNURL('https://pay.example.com/v1/lnurlp/pl_test');
-  final hundredZchf = BigInt.parse('100000000000000000000');
+  final lnUrl = encodeLNURL('https://$_payHost$_invoicePath');
 
-  late List<Uri> requests;
-  late String invoiceAmount;
+  late FakeNetwork network;
+  late String invoiceBody;
+  late String paymentUri;
   late OpenCryptoPayService service;
-  late _FakeAppStore appStore;
+
+  setUpAll(() => S.current = const S());
 
   setUp(() async {
-    requests = [];
-    invoiceAmount = '16';
-    appStore = _FakeAppStore(MockClient((request) async {
-      requests.add(request.url);
-      return http.Response(_invoiceBody(invoiceAmount), 200);
-    }));
+    invoiceBody = _invoiceBody('16');
+    paymentUri = 'ethereum:${CryptoCurrency.polZCHF.address}@137/transfer'
+        '?address=$receiverAddress&uint256=${zchfUnits('16')}';
+
+    network = FakeNetwork()
+      ..onHttp = (request) async {
+        switch (request.url.path) {
+          case _invoicePath:
+            return http.Response(invoiceBody, 200);
+          case '/v1/lnurlp/cb/pl_test':
+            return http.Response(
+              jsonEncode({
+                'expiryDate': '2099-01-01T00:00:00.000Z',
+                'uri': paymentUri,
+              }),
+              200,
+            );
+          case '/v1/lnurlp/tx/pl_test':
+            return http.Response(jsonEncode({'txId': _merchantTxId}), 200);
+        }
+        return http.Response('{}', 404);
+      };
 
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
-    service = OpenCryptoPayService(appStore, OpenCryptoPayStore(preferences));
+    service = OpenCryptoPayService(
+      FakeAppStore(network, wallet: FakeWallet()),
+      OpenCryptoPayStore(preferences),
+    );
   });
 
   group('OpenCryptoPayService.getOpenCryptoPayInvoice', () {
     test('accepts a positive invoice amount', () async {
       final request = await service.getOpenCryptoPayInvoice(lnUrl);
 
-      expect(request.amount, BigInt.parse('16000000000000000000'));
-      expect(requests, hasLength(1));
+      expect(request.amount, zchfUnits('16'));
+      expect(request.callbackUrl, _callbackUrl);
+      expect(network.httpRequests, hasLength(1));
     });
 
-    for (final amount in ['-16', '-0.01', '0', '0.0', '0.-5', 'abc']) {
-      test('rejects the invoice amount "$amount"', () async {
-        invoiceAmount = amount;
+    test('accepts a payment link that carries the LNURL', () async {
+      final request = await service.getOpenCryptoPayInvoice(
+        'https://shop.example.com/?lightning=$lnUrl',
+      );
 
-        await expectLater(service.getOpenCryptoPayInvoice(lnUrl),
-            throwsA(isA<OpenCryptoPayException>()));
-        expect(requests, hasLength(1));
+      expect(request.amount, zchfUnits('16'));
+    });
+
+    test('rejects a payment link without an LNURL', () async {
+      await expectLater(
+        service.getOpenCryptoPayInvoice('https://shop.example.com/pay'),
+        throwsA(isA<OpenCryptoPayNotSupportedException>()),
+      );
+      expect(network.requestCount, 0);
+    });
+
+    for (final amount in ['-16', '-0.01', '0', '0.0', '0.-5', 'abc', '']) {
+      test('rejects the invoice amount "$amount"', () async {
+        invoiceBody = _invoiceBody(amount);
+
+        await expectLater(
+          service.getOpenCryptoPayInvoice(lnUrl),
+          throwsA(isA<OpenCryptoPayException>()),
+        );
+        expect(network.httpRequests, hasLength(1));
       });
     }
+
+    test('rejects an invoice without a ZCHF amount on Polygon', () async {
+      invoiceBody = _invoiceBody('16', method: 'Ethereum');
+
+      await expectLater(
+        service.getOpenCryptoPayInvoice(lnUrl),
+        throwsA(isA<OpenCryptoPayException>()),
+      );
+    });
   });
 
   group('SendOpenCryptoPayViewModel', () {
-    OpenCryptoPayRequest request(BigInt amount) => OpenCryptoPayRequest(
+    SendOpenCryptoPayViewModel viewModel(BigInt amount, {BigInt? balance}) {
+      final vm = SendOpenCryptoPayViewModel(
+        FakeAppStore(network, wallet: FakeWallet()),
+        service,
+        FakeBalanceStore({CryptoCurrency.polZCHF: balance ?? zchfUnits('100')}),
+        request: OpenCryptoPayRequest(
           address: '',
           amount: amount,
           receiverName: 'Test Merchant',
           expiry: 60,
-          callbackUrl: 'https://pay.example.com/v1/lnurlp/cb/pl_test',
+          callbackUrl: _callbackUrl,
           quote: 'quote_test',
           gasFees: {Blockchain.polygon: 0},
-        );
-
-    SendOpenCryptoPayViewModel viewModel(BigInt amount) {
-      final vm = SendOpenCryptoPayViewModel(
-        appStore,
-        service,
-        _FakeBalanceStore({CryptoCurrency.polZCHF: hundredZchf}),
-        request: request(amount),
+        ),
       );
       vm.cryptoAmount = amount;
       return vm;
     }
 
-    test('selects a currency for a positive amount', () {
-      final vm = viewModel(BigInt.parse('16000000000000000000'));
+    test('needsRefill selects the currency that covers the amount', () {
+      final vm = viewModel(zchfUnits('16'));
 
       expect(vm.needsRefill(), isTrue);
       expect(vm.spendCurrency, CryptoCurrency.polZCHF);
     });
 
-    for (final amount in [BigInt.parse('-16000000000000000000'), BigInt.zero]) {
-      test('does not select a currency for $amount', () {
+    test('needsRefill reports a refill when no balance covers the amount', () {
+      final vm = viewModel(zchfUnits('16'), balance: zchfUnits('1'));
+
+      expect(vm.needsRefill(), isFalse);
+      expect(vm.spendCurrency, CryptoCurrency.zchf);
+    });
+
+    test(
+      'pays a positive amount: signs and hands the transaction over',
+      () async {
+        final vm = viewModel(zchfUnits('16'))..needsRefill();
+
+        await vm.createTransaction();
+
+        expect(vm.state, isA<ExecutedSuccessfullyState>());
+        expect((vm.state as ExecutedSuccessfullyState).payload, _merchantTxId);
+        final commit = network.httpRequests.last.url;
+        expect(commit.path, '/v1/lnurlp/tx/pl_test');
+        expect(
+          commit.queryParameters['hex'],
+          contains(zchfUnits('16').toRadixString(16).padLeft(64, '0')),
+        );
+      },
+    );
+
+    test('fails when the merchant returns an invalid receiver', () async {
+      paymentUri = 'ethereum:${CryptoCurrency.polZCHF.address}@137/transfer'
+          '?address=not_an_address&uint256=${zchfUnits('16')}';
+      final vm = viewModel(zchfUnits('16'))..needsRefill();
+
+      await vm.createTransaction();
+
+      expect(vm.state, isA<FailureState>());
+      expect(network.rpcMethods, isEmpty);
+    });
+
+    test('fails when the balance does not cover the amount', () async {
+      final vm = viewModel(zchfUnits('16'), balance: zchfUnits('1'))
+        ..spendCurrency = CryptoCurrency.polZCHF;
+
+      await vm.createTransaction();
+
+      expect(vm.state, isA<FailureState>());
+      expect(network.rpcMethods, isEmpty);
+    });
+
+    test('fails when signing fails and hands nothing over', () async {
+      network.failRpc = true;
+      final vm = viewModel(zchfUnits('16'))..needsRefill();
+
+      await vm.createTransaction();
+
+      expect(vm.state, isA<FailureState>());
+      expect(
+        network.httpRequests.map((r) => r.url.path),
+        isNot(contains('/v1/lnurlp/tx/pl_test')),
+      );
+    });
+
+    for (final amount in [zchfUnits('-16'), BigInt.zero]) {
+      test('selects no currency and starts no refill for $amount', () {
         final vm = viewModel(amount);
 
-        vm.needsRefill();
+        expect(vm.needsRefill(), isTrue);
         expect(vm.spendCurrency, CryptoCurrency.zchf);
       });
 
       test('createTransaction fails for $amount without any request', () async {
-        final vm = viewModel(amount);
-        vm.spendCurrency = CryptoCurrency.polZCHF;
+        final vm = viewModel(amount)..spendCurrency = CryptoCurrency.polZCHF;
 
         await vm.createTransaction();
 
         expect(vm.state, isA<FailureState>());
-        expect(requests, isEmpty);
+        expect(network.requestCount, 0);
       });
     }
   });
