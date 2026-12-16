@@ -188,9 +188,10 @@ class OpenCryptoPayService extends DFXAuthService {
         final transferAmount = transferAmountRaw as Map;
         final method = transferAmount['method'] as String;
 
-        final chain = Blockchain.getFromName(method);
-        if (chain != null) {
-          minFees[chain] = transferAmount['minFee'] as int;
+        final chain = _blockchainFromMethod(method);
+        final minFee = transferAmount['minFee'];
+        if (chain != null && minFee is int && minFee >= 0) {
+          minFees[chain] = minFee;
         }
 
         for (final asset in transferAmount['assets'] as List) {
@@ -251,20 +252,39 @@ class OpenCryptoPayService extends DFXAuthService {
     return 'https://${addressParts[1]}/.well-known/lnurlp/${addressParts[0]}';
   }
 
-  CryptoCurrency _zchfFromBlockchain(String blockchain) {
-    switch (blockchain.toUpperCase()) {
+  /// The blockchain of a payment method of a payment request
+  /// (case-insensitive), or `null` if the method is not supported.
+  Blockchain? _blockchainFromMethod(String method) {
+    switch (method.toUpperCase()) {
       case "ETHEREUM":
-        return CryptoCurrency.zchf;
+        return Blockchain.ethereum;
       case "POLYGON":
-        return CryptoCurrency.polZCHF;
+        return Blockchain.polygon;
       case "ARBITRUM":
-        return CryptoCurrency.arbZCHF;
+        return Blockchain.arbitrum;
       case "OPTIMISM":
-        return CryptoCurrency.opZCHF;
+        return Blockchain.optimism;
       case "BASE":
-        return CryptoCurrency.baseZCHF;
+        return Blockchain.base;
     }
-    throw OpenCryptoPayException("Unsupported Blockchain");
+    return null;
+  }
+
+  CryptoCurrency _zchfFromBlockchain(String blockchain) {
+    switch (_blockchainFromMethod(blockchain)) {
+      case Blockchain.ethereum:
+        return CryptoCurrency.zchf;
+      case Blockchain.polygon:
+        return CryptoCurrency.polZCHF;
+      case Blockchain.arbitrum:
+        return CryptoCurrency.arbZCHF;
+      case Blockchain.optimism:
+        return CryptoCurrency.opZCHF;
+      case Blockchain.base:
+        return CryptoCurrency.baseZCHF;
+      case null:
+        throw OpenCryptoPayException("Unsupported Blockchain");
+    }
   }
 }
 

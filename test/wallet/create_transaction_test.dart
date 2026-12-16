@@ -51,7 +51,7 @@ void main() {
             amount: amount,
             contractAddress: asset.address,
             chainId: asset.chainId,
-            gasPrice: 1,
+            gasPrice: BigInt.one,
           ),
           throwsA(isA<NonPositiveAmountException>()),
         );
@@ -152,7 +152,7 @@ void main() {
     }
 
     final prepareCases = [
-      (CryptoCurrency.polZCHF, null, 1, false),
+      (CryptoCurrency.polZCHF, null, BigInt.one, false),
       (CryptoCurrency.zchf, TransactionPriority.fast, null, true),
       (CryptoCurrency.zchf, null, null, false),
     ];

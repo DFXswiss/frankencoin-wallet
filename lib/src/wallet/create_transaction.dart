@@ -71,7 +71,8 @@ Future<String> prepareERC20Transaction(
   required String contractAddress,
   required int chainId,
   TransactionPriority? priority,
-  int? gasPrice,
+  BigInt? gasPrice,
+  int? maxGas,
 }) async {
   ensurePositiveAmount(amount);
 
@@ -82,8 +83,8 @@ Future<String> prepareERC20Transaction(
         ? EtherAmount.fromInt(EtherUnit.gwei, priority.tip)
         : null,
     value: EtherAmount.zero(),
-    gasPrice:
-        gasPrice != null ? EtherAmount.fromInt(EtherUnit.wei, gasPrice) : null,
+    gasPrice: gasPrice != null ? EtherAmount.inWei(gasPrice) : null,
+    maxGas: maxGas,
   );
 
   final erc20 = ERC20(
