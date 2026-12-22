@@ -145,6 +145,15 @@ void main() {
       return vm;
     }
 
+    // A change of spendCurrency starts a fee refresh in the background. Let it
+    // finish and forget its requests, so that only the requests of the step
+    // under test are counted.
+    Future<void> settleFeeRefresh() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      network.rpcMethods.clear();
+      network.httpRequests.clear();
+    }
+
     test('needsRefill selects the currency that covers the amount', () {
       final vm = viewModel(zchfUnits('16'));
 
@@ -160,11 +169,20 @@ void main() {
     });
 
     test(
-      'pays a positive amount: signs and hands the transaction over',
+      'pays a positive amount: signs, and hands the transaction over once '
+      'confirmed',
       () async {
         final vm = viewModel(zchfUnits('16'))..needsRefill();
 
         await vm.createTransaction();
+
+        expect(vm.state, isA<AwaitingConfirmationExecutionState>());
+        expect(
+          network.httpRequests.map((r) => r.url.path),
+          isNot(contains('/v1/lnurlp/tx/pl_test')),
+        );
+
+        await vm.commitTransaction(vm.request);
 
         expect(vm.state, isA<ExecutedSuccessfullyState>());
         expect((vm.state as ExecutedSuccessfullyState).payload, _merchantTxId);
@@ -181,6 +199,7 @@ void main() {
       paymentUri = 'ethereum:${CryptoCurrency.polZCHF.address}@137/transfer'
           '?address=not_an_address&uint256=${zchfUnits('16')}';
       final vm = viewModel(zchfUnits('16'))..needsRefill();
+      await settleFeeRefresh();
 
       await vm.createTransaction();
 
@@ -191,6 +210,7 @@ void main() {
     test('fails when the balance does not cover the amount', () async {
       final vm = viewModel(zchfUnits('16'), balance: zchfUnits('1'))
         ..spendCurrency = CryptoCurrency.polZCHF;
+      await settleFeeRefresh();
 
       await vm.createTransaction();
 
@@ -221,6 +241,7 @@ void main() {
 
       test('createTransaction fails for $amount without any request', () async {
         final vm = viewModel(amount)..spendCurrency = CryptoCurrency.polZCHF;
+        await settleFeeRefresh();
 
         await vm.createTransaction();
 
