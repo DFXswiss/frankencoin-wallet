@@ -1,8 +1,18 @@
+import 'dart:typed_data';
+
 import 'package:convert/convert.dart';
 import 'package:erc20/erc20.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:web3dart/web3dart.dart';
 
 extension PrepareTransaction on ERC20 {
+  /// Call data of `transfer(recipient, amount)`, e.g. for gas estimation.
+  Uint8List transferCallData(EthereumAddress recipient, BigInt amount) {
+    final function = self.abi.functions[7];
+    assert(checkSignature(function, 'a9059cbb'));
+    return function.encodeCall([recipient, amount]);
+  }
+
   /// The optional [transaction] parameter can be used to override parameters
   /// like the gas price, nonce and max gas. The `data` and `to` fields will be
   /// set by the contract.
@@ -13,6 +23,10 @@ extension PrepareTransaction on ERC20 {
     required Credentials credentials,
     Transaction? transaction,
   }) async {
+    // Runtime check: the ABI encoder only rejects negative values with an
+    // assert, which is not executed in release builds
+    ensurePositiveAmount(amount);
+
     final function = self.abi.functions[7];
     assert(checkSignature(function, 'a9059cbb'));
     final params = [recipient, amount];

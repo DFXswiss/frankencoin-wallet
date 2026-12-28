@@ -1,4 +1,5 @@
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:frankencoin_wallet/src/utils/format_fixed.dart';
 import 'package:frankencoin_wallet/src/utils/parse_fixed.dart';
 
@@ -68,15 +69,17 @@ class ERC681URI extends PaymentURI {
         isContract ? CryptoCurrency.getFromAddress(targetAddress) : null;
 
     var formatedAmount = "";
+    final decimals = asset?.decimals ?? 18;
 
     if (amount != null) {
-      if (asset != null) {
-        formatedAmount = formatFixed(BigInt.parse(amount), asset.decimals);
-      } else {
-        formatedAmount = formatFixed(BigInt.parse(amount), 18);
-      }
+      final rawAmount = BigInt.parse(amount);
+      if (!isPositiveAmount(rawAmount)) throw PaymentURIParseException();
+      formatedAmount = formatFixed(rawAmount, decimals);
     } else {
       formatedAmount = uri.queryParameters["amount"] ?? "";
+      if (formatedAmount.isNotEmpty) {
+        _ensurePositiveDecimalAmount(formatedAmount, decimals);
+      }
     }
 
     if (address == null) throw PaymentURIParseException();
@@ -87,6 +90,16 @@ class ERC681URI extends PaymentURI {
       amount: formatedAmount,
       asset: asset,
     );
+  }
+
+  static void _ensurePositiveDecimalAmount(String amount, int decimals) {
+    final BigInt rawAmount;
+    try {
+      rawAmount = parseFixed(amount.replaceAll(",", "."), decimals);
+    } catch (_) {
+      throw PaymentURIParseException();
+    }
+    if (!isPositiveAmount(rawAmount)) throw PaymentURIParseException();
   }
 
   static int _getChainID(String path) {

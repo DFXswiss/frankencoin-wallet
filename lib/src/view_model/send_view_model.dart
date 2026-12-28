@@ -7,6 +7,7 @@ import 'package:frankencoin_wallet/src/di.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/stores/app_store.dart';
 import 'package:frankencoin_wallet/src/stores/balance_store.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:frankencoin_wallet/src/utils/parse_fixed.dart';
 import 'package:frankencoin_wallet/src/wallet/create_transaction.dart';
 import 'package:frankencoin_wallet/src/wallet/is_evm_address.dart';
@@ -118,8 +119,15 @@ abstract class SendViewModelBase with Store {
 
   @action
   Future<void> createTransaction() async {
-    final cryptoAmount = parseFixed(
-        rawCryptoAmount.replaceAll(",", "."), spendCurrency.decimals);
+    final BigInt cryptoAmount;
+    try {
+      cryptoAmount = parseFixed(
+          rawCryptoAmount.replaceAll(",", "."), spendCurrency.decimals);
+      ensurePositiveAmount(cryptoAmount);
+    } catch (e) {
+      state = FailureState(e.toString());
+      return;
+    }
 
     final isErc20Token = CryptoCurrency.erc20Tokens.contains(spendCurrency);
 

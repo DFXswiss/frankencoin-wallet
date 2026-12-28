@@ -8,8 +8,10 @@ import 'package:frankencoin_wallet/src/core/dfx/dfx_service.dart';
 import 'package:frankencoin_wallet/src/core/open_crypto_pay/models.dart';
 import 'package:frankencoin_wallet/src/entities/blockchain.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
+import 'package:frankencoin_wallet/src/entities/custom_erc20_token.dart';
 import 'package:frankencoin_wallet/src/screens/base_page.dart';
 import 'package:frankencoin_wallet/src/screens/send/widgets/blockchain_selector.dart';
+import 'package:frankencoin_wallet/src/screens/send/widgets/confirmation_alert.dart';
 import 'package:frankencoin_wallet/src/utils/format_fixed.dart';
 import 'package:frankencoin_wallet/src/view_model/send_open_crypto_pay_view_model.dart';
 import 'package:frankencoin_wallet/src/view_model/send_view_model.dart';
@@ -141,11 +143,22 @@ class _SendOpenCryptoPayPageBodyState
       Observer(
         builder: (_) => Padding(
           padding: const EdgeInsets.only(left: 26, right: 26),
-          child: AmountInfoRow(
-            title: S.of(context).estimated_fee,
-            amount: BigInt.from(widget.sendVM.estimatedFee),
-            currencySymbol: widget.sendVM.spendCurrency.blockchain.nativeSymbol,
-          ),
+          child: widget.sendVM.isFeeTooHigh
+              ? Text(
+                  S.of(context).open_crypto_pay_fee_too_high,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontFamily: 'Lato',
+                    color: FrankencoinColors.frRed,
+                  ),
+                )
+              : AmountInfoRow(
+                  title: S.of(context).network_fee,
+                  amount: widget.sendVM.networkFee,
+                  currencySymbol:
+                      widget.sendVM.spendCurrency.blockchain.nativeSymbol,
+                ),
         ),
       ),
       Padding(
@@ -172,7 +185,9 @@ class _SendOpenCryptoPayPageBodyState
               flex: 2,
               child: Observer(
                 builder: (_) => CupertinoButton(
-                  onPressed: widget.sendVM.timeLeft != 0
+                  onPressed: widget.sendVM.timeLeft != 0 &&
+                          !widget.sendVM.isFeeTooHigh &&
+                          widget.sendVM.state is InitialExecutionState
                       ? widget.sendVM.createTransaction
                       : null,
                   color: FrankencoinColors.frGreen,
@@ -196,6 +211,34 @@ class _SendOpenCryptoPayPageBodyState
   void _setEffects(BuildContext context) {
     if (_effectsInstalled) return;
     reaction((_) => widget.sendVM.state, (ExecutionState state) {
+      if (state is AwaitingConfirmationExecutionState) {
+        // The currency the payment was signed for, not the current selection.
+        final spendCurrency = widget.sendVM.signedCurrency!;
+
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (BuildContext context) => ConfirmationAlert(
+            amount:
+                formatFixed(widget.sendVM.cryptoAmount, spendCurrency.decimals),
+            estimatedFee: formatFixed(widget.sendVM.signedNetworkFee!, 18),
+            feeLabel: S.of(context).network_fee,
+            receiverName: widget.openCryptoPayRequest.receiverName,
+            receiverAddress: widget.sendVM.signedReceiveAddress,
+            spendCurrency: CustomErc20Token.fromCryptoCurrency(spendCurrency),
+            onConfirm: () =>
+                widget.sendVM.commitTransaction(widget.openCryptoPayRequest),
+            onDecline: widget.sendVM.declineTransaction,
+          ),
+        ).then((_) {
+          // Closing the dialog without confirming (e.g. the system back
+          // button) discards the signed payment as well.
+          if (widget.sendVM.state is AwaitingConfirmationExecutionState) {
+            widget.sendVM.declineTransaction();
+          }
+        });
+      }
+
       if (state is ExecutedSuccessfullyState) Navigator.of(context).pop();
 
       if (state is FailureState) {
@@ -210,6 +253,10 @@ class _SendOpenCryptoPayPageBodyState
   }
 
   void _onSelectBlockchain(Blockchain blockchain) {
+    // Keep the blockchain fixed while a payment is being signed or confirmed,
+    // and after a failed send (that payment can only be sent again).
+    if (widget.sendVM.isBlockchainLocked) return;
+
     switch (blockchain) {
       case Blockchain.ethereum:
         widget.sendVM.spendCurrency = CryptoCurrency.zchf;

@@ -8,6 +8,7 @@ import 'package:frankencoin_wallet/src/core/open_crypto_pay/models.dart';
 import 'package:frankencoin_wallet/src/entities/blockchain.dart';
 import 'package:frankencoin_wallet/src/entities/crypto_currency.dart';
 import 'package:frankencoin_wallet/src/stores/open_crypto_pay_store.dart';
+import 'package:frankencoin_wallet/src/utils/ensure_positive_amount.dart';
 import 'package:frankencoin_wallet/src/utils/parse_fixed.dart';
 import 'package:frankencoin_wallet/src/wallet/payment_uri.dart';
 import 'package:frankencoin_wallet/src/wallet/wallet_account.dart';
@@ -133,15 +134,34 @@ class OpenCryptoPayService extends DFXAuthService {
     final params = await _getOpenCryptoPayParams(url);
 
     return OpenCryptoPayRequest(
-        address: "",
-        amount: parseFixed(params.$2[defaultAsset]!, defaultAsset.decimals),
-        receiverName: params.$1.displayName ?? "Unknown",
-        expiry: params.$1.expiration.difference(DateTime.now()).inSeconds,
-        blockchains: params.$2.keys.map((e) => e.blockchain).toList(),
-        callbackUrl: params.$1.callbackUrl,
-        gasFees: params.$1.minFees,
-        quote: params.$1.id,
+      address: "",
+      amount:
+          parseInvoiceAmount(params.$2[defaultAsset], defaultAsset.decimals),
+      receiverName: params.$1.displayName ?? "Unknown",
+      expiry: params.$1.expiration.difference(DateTime.now()).inSeconds,
+      blockchains: params.$2.keys.map((e) => e.blockchain).toList(),
+      callbackUrl: params.$1.callbackUrl,
+      gasFees: params.$1.minFees,
+      quote: params.$1.id,
     );
+  }
+
+  /// Parses the invoice amount supplied by the merchant and rejects missing,
+  /// malformed, zero and negative amounts before any currency is selected.
+  static BigInt parseInvoiceAmount(String? rawAmount, int decimals) {
+    BigInt? amount;
+    if (rawAmount != null) {
+      try {
+        amount = parseFixed(rawAmount.trim(), decimals);
+      } catch (_) {
+        amount = null;
+      }
+    }
+
+    if (amount == null || !isPositiveAmount(amount)) {
+      throw OpenCryptoPayException('Invalid payment amount: $rawAmount');
+    }
+    return amount;
   }
 
   Future<String> _getLightningAddress() async {
@@ -168,9 +188,10 @@ class OpenCryptoPayService extends DFXAuthService {
         final transferAmount = transferAmountRaw as Map;
         final method = transferAmount['method'] as String;
 
-        final chain = Blockchain.getFromName(method);
-        if (chain != null) {
-          minFees[chain] = transferAmount['minFee'] as int;
+        final chain = _blockchainFromMethod(method);
+        final minFee = transferAmount['minFee'];
+        if (chain != null && minFee is int && minFee >= 0) {
+          minFees[chain] = minFee;
         }
 
         for (final asset in transferAmount['assets'] as List) {
@@ -231,20 +252,39 @@ class OpenCryptoPayService extends DFXAuthService {
     return 'https://${addressParts[1]}/.well-known/lnurlp/${addressParts[0]}';
   }
 
-  CryptoCurrency _zchfFromBlockchain(String blockchain) {
-    switch (blockchain.toUpperCase()) {
+  /// The blockchain of a payment method of a payment request
+  /// (case-insensitive), or `null` if the method is not supported.
+  Blockchain? _blockchainFromMethod(String method) {
+    switch (method.toUpperCase()) {
       case "ETHEREUM":
-        return CryptoCurrency.zchf;
+        return Blockchain.ethereum;
       case "POLYGON":
-        return CryptoCurrency.polZCHF;
+        return Blockchain.polygon;
       case "ARBITRUM":
-        return CryptoCurrency.arbZCHF;
+        return Blockchain.arbitrum;
       case "OPTIMISM":
-        return CryptoCurrency.opZCHF;
+        return Blockchain.optimism;
       case "BASE":
-        return CryptoCurrency.baseZCHF;
+        return Blockchain.base;
     }
-    throw OpenCryptoPayException("Unsupported Blockchain");
+    return null;
+  }
+
+  CryptoCurrency _zchfFromBlockchain(String blockchain) {
+    switch (_blockchainFromMethod(blockchain)) {
+      case Blockchain.ethereum:
+        return CryptoCurrency.zchf;
+      case Blockchain.polygon:
+        return CryptoCurrency.polZCHF;
+      case Blockchain.arbitrum:
+        return CryptoCurrency.arbZCHF;
+      case Blockchain.optimism:
+        return CryptoCurrency.opZCHF;
+      case Blockchain.base:
+        return CryptoCurrency.baseZCHF;
+      case null:
+        throw OpenCryptoPayException("Unsupported Blockchain");
+    }
   }
 }
 

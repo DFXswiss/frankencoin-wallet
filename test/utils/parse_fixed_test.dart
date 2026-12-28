@@ -56,5 +56,47 @@ void main() {
             throwsA(isA<Exception>()));
       });
     });
+
+    group('parseFixed rejects negative and signed values', () {
+      for (final value in ['-16', '-0.5', '-0', '0.-5', '1.-5', '+1', '--5']) {
+        test('Parse $value', () {
+          expect(() => parseFixed(value, 18), throwsA(isA<Exception>()));
+        });
+      }
+
+      test('Parse 0', () {
+        expect(parseFixed("0", 18), BigInt.zero);
+      });
+    });
+
+    group('parseFixed rejects malformed values', () {
+      for (final value in ['', '.', '1.2.3', '1e18', '1 ', 'abc']) {
+        test('Parse "$value"', () {
+          expect(() => parseFixed(value, 18), throwsA(isA<Exception>()));
+        });
+      }
+    });
+
+    group('parseFixed without decimals', () {
+      test('Parse 16 with null decimals', () {
+        expect(parseFixed("16", null), BigInt.from(16));
+      });
+
+      test('Parse 16 with 0 decimals', () {
+        expect(parseFixed("16", 0), BigInt.from(16));
+      });
+
+      test('Parse 1.5 with 0 decimals', () {
+        expect(() => parseFixed("1.5", 0), throwsA(isA<Exception>()));
+      });
+    });
+
+    test('Parse 1. with 18 decimals', () {
+      expect(parseFixed("1.", 18), BigInt.parse("1000000000000000000"));
+    });
+
+    test('Parse .5 with 18 decimals', () {
+      expect(parseFixed(".5", 18), BigInt.parse("500000000000000000"));
+    });
   });
 }

@@ -12,7 +12,6 @@ import 'package:frankencoin_wallet/src/screens/base_page.dart';
 import 'package:frankencoin_wallet/src/screens/send/widgets/confirmation_alert.dart';
 import 'package:frankencoin_wallet/src/screens/send/widgets/currency_picker.dart';
 import 'package:frankencoin_wallet/src/utils/format_fixed.dart';
-import 'package:frankencoin_wallet/src/utils/parse_fixed.dart';
 import 'package:frankencoin_wallet/src/view_model/balance_view_model.dart';
 import 'package:frankencoin_wallet/src/view_model/send_view_model.dart';
 import 'package:frankencoin_wallet/src/view_model/swap_view_model.dart';
@@ -202,19 +201,8 @@ class _SwapPageBodyState extends State<_SwapPageBody> {
   void _setEffects(BuildContext context) {
     if (_effectsInstalled) return;
 
-    _amountController.addListener(() {
-      if (_amountController.text.isEmpty) {
-        widget.equityVM.investAmount = BigInt.zero;
-        return;
-      }
-
-      final amount = parseFixed(_amountController.text.replaceAll(",", "."),
-          widget.equityVM.sendCurrency.decimals);
-
-      if (amount != widget.equityVM.investAmount) {
-        widget.equityVM.investAmount = amount;
-      }
-    });
+    _amountController.addListener(
+        () => widget.equityVM.setInvestAmountFromText(_amountController.text));
 
     reaction((_) => widget.equityVM.expectedReturn, (BigInt expectedReturn) {
       final amount =
